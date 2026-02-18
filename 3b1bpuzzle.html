@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>cook trying</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-top: 20px;
+    }
+    canvas {
+      border: 1px solid #333;
+      background: #fafafa;
+    }
+    .info { margin-top: 10px; font-size: 16px; }
+    button { margin-top: 10px; padding: 6px 12px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <h2>3b1b Puzzle</h2>
+  <canvas id="grid" width="520" height="520"></canvas>
+  <div class="info">Moves: <span id="moves">0</span></div>
+  <button onclick="resetGame()">Reset</button>
+
+<script>
+// ================== SETUP ==================
+const canvas = document.getElementById('grid');
+const ctx = canvas.getContext('2d');
+
+// ================== CONSTANTS ==================
+const CELL = 50;          // pixels per unit
+const DOT_RADIUS = 8;     // dot size
+const PADDING = 20;       // keep dots fully visible
+const SHAKE_DURATION = 500;
+
+// Goal square corners: (0,0) to (3,3)
+const GOAL_MIN = 0;
+const GOAL_MAX = 3;
+
+// ================== STATE ==================
+let dots;                 // Set of "x,y"
+let moves;
+let invalidDot = null;
+let shakeStart = null;
+let gameWon = false;
+
+// ================== COORDINATE MAP ==================
+function toCanvasX(x) {
+  return PADDING + x * CELL;
+}
+function toCanvasY(y) {
+  return canvas.height - PADDING - y * CELL;
+}
+
+// ================== RESET ==================
+function resetGame() {
+  dots = new Set(['0,0']);
+  moves = 0;
+  invalidDot = null;
+  shakeStart = null;
+  gameWon = false;
+  document.getElementById('moves').textContent = moves;
+  draw();
+}
+
+// ================== DRAW GRID ==================
+function drawGrid() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // ---- goal square ----
+  const goalSize = (GOAL_MAX - GOAL_MIN) * CELL;
+  ctx.fillStyle = '#b7f5d0';
+  ctx.fillRect(
+    toCanvasX(GOAL_MIN),
+    toCanvasY(GOAL_MAX),
+    goalSize,
+    goalSize
+  );
+
+  // ---- grid lines ----
+  ctx.strokeStyle = '#999'; // darker so they are visible
+  ctx.lineWidth = 1;
+
+  const maxUnits = Math.floor((canvas.width - 2 * PADDING) / CELL);
+
+  // vertical lines
+  for (let i = -maxUnits; i <= maxUnits; i++) {
+    ctx.beginPath();
+    ctx.moveTo(toCanvasX(i), 0);
+    ctx.lineTo(toCanvasX(i), canvas.height);
+    ctx.stroke();
+  }
+
+  // horizontal lines
+  for (let i = -maxUnits; i <= maxUnits; i++) {
+    ctx.beginPath();
+    ctx.moveTo(0, toCanvasY(i));
+    ctx.lineTo(canvas.width, toCanvasY(i));
+    ctx.stroke();
+  }
+
+  // ---- axes ----
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 2;
+
+  // x-axis
+  ctx.beginPath();
+  ctx.moveTo(0, toCanvasY(0));
+  ctx.lineTo(canvas.width, toCanvasY(0));
+  ctx.stroke();
+
+  // y-axis
+  ctx.beginPath();
+  ctx.moveTo(toCanvasX(0), 0);
+  ctx.lineTo(toCanvasX(0), canvas.height);
+  ctx.stroke();
+}
+
+// ================== DRAW DOTS ==================
+function drawDots() {
+  for (let key of dots) {
+    const [x, y] = key.split(',').map(Number);
+    const cx = toCanvasX(x);
+    const cy = toCanvasY(y);
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, DOT_RADIUS, 0, Math.PI * 2);
+    ctx.fillStyle = key === invalidDot ? 'red' : '#0077ff';
+    ctx.fill();
+  }
+}
+
+// ================== DRAW ==================
+function draw() {
+  drawGrid();
+
+  if (invalidDot && shakeStart !== null) {
+    const t = performance.now() - shakeStart;
+    if (t < SHAKE_DURATION) {
+      ctx.save();
+      ctx.translate(Math.sin(t / 40) * 5, 0);
+      drawDots();
+      ctx.restore();
+    } else {
+      invalidDot = null;
+      shakeStart = null;
+      drawDots();
+    }
+  } else {
+    drawDots();
+  }
+
+  if (gameWon) {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 40px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('You Win', canvas.width / 2, canvas.height / 2);
+  }
+}
+
+// ================== INTERACTION ==================
+canvas.addEventListener('click', (e) => {
+  if (gameWon) return;
+
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+
+  for (let key of Array.from(dots)) {
+    const [x, y] = key.split(',').map(Number);
+    const cx = toCanvasX(x);
+    const cy = toCanvasY(y);
+
+    if (Math.hypot(mx - cx, my - cy) <= DOT_RADIUS) {
+      const right = `${x + 1},${y}`;
+      const up = `${x},${y + 1}`;
+
+      if (!dots.has(right) && !dots.has(up)) {
+        dots.delete(key);
+        dots.add(right);
+        dots.add(up);
+        moves++;
+        document.getElementById('moves').textContent = moves;
+      } else {
+        invalidDot = key;
+        shakeStart = performance.now();
+      }
+
+      // win check
+      gameWon = true;
+      for (let d of dots) {
+        const [dx, dy] = d.split(',').map(Number);
+        if (dx >= GOAL_MIN && dx <= GOAL_MAX && dy >= GOAL_MIN && dy <= GOAL_MAX) {
+          gameWon = false;
+          break;
+        }
+      }
+
+      draw();
+      break;
+    }
+  }
+});
+
+resetGame();
+</script>
+</body>
+</html>
